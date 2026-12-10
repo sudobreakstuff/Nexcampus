@@ -1423,46 +1423,86 @@ function ttHashRaw(text, algo) {
 }
 
 function ttPassword() {
-  var pwd = ttPasswordGenerate();
-  var len = parseInt(document.getElementById('tt-pass-length') ? document.getElementById('tt-pass-length').value : 16) || 16;
-  var out = document.getElementById('tt-pass-output');
-  if (!out) return;
-  if (!pwd) { out.innerHTML = '<div style="color:var(--red)">Select at least one character type.</div>'; return; }
-  var chars = '';
-  if (document.getElementById('tt-pass-upper') && document.getElementById('tt-pass-upper').checked) chars += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  if (document.getElementById('tt-pass-lower') && document.getElementById('tt-pass-lower').checked) chars += 'abcdefghijklmnopqrstuvwxyz';
-  if (document.getElementById('tt-pass-digits') && document.getElementById('tt-pass-digits').checked) chars += '0123456789';
-  if (document.getElementById('tt-pass-symbols') && document.getElementById('tt-pass-symbols').checked) chars += '!@#$%^&*()_+-=[]{}|;:,.<>?';
-  out.innerHTML = '<textarea readonly class="tt-output-ta" style="font-size:14px;color:var(--cyan);font-weight:bold">' + escapeHtml(pwd) + '</textarea>'
-    + '<div style="font-size:9px;color:var(--fg-dim);margin-top:4px">' + len + ' characters | ' + chars.length + ' possible chars per position</div>';
+  ttRenderPasswords(1);
 }
 
 function ttPasswordMulti() {
-  var out = document.getElementById('tt-pass-output');
-  if (!out) return;
-  var lines = [];
-  for (var i = 0; i < 10; i++) {
-    var pwd = ttPasswordGenerate();
-    lines.push('<textarea readonly class="tt-output-ta" style="font-size:13px;color:var(--cyan);margin:2px 0">' + escapeHtml(pwd) + '</textarea>');
-  }
-  out.innerHTML = lines.join('');
+  ttRenderPasswords(10);
 }
 
-function ttPasswordGenerate() {
-  var len = parseInt(document.getElementById('tt-pass-length') ? document.getElementById('tt-pass-length').value : 16) || 16;
-  var upper = document.getElementById('tt-pass-upper') ? document.getElementById('tt-pass-upper').checked : true;
-  var lower = document.getElementById('tt-pass-lower') ? document.getElementById('tt-pass-lower').checked : true;
-  var digits = document.getElementById('tt-pass-digits') ? document.getElementById('tt-pass-digits').checked : true;
-  var symbols = document.getElementById('tt-pass-symbols') ? document.getElementById('tt-pass-symbols').checked : true;
+function ttRenderPasswords(count) {
+  var out = document.getElementById('tt-pass-output');
+  if (!out) return;
+  var lengthInput = document.getElementById('tt-pass-length');
+  var len = lengthInput ? Number(lengthInput.value) : 16;
+  function enabled(id) {
+    var input = document.getElementById(id);
+    return !input || input.checked;
+  }
   var chars = '';
-  if (upper) chars += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  if (lower) chars += 'abcdefghijklmnopqrstuvwxyz';
-  if (digits) chars += '0123456789';
-  if (symbols) chars += '!@#$%^&*()_+-=[]{}|;:,.<>?';
-  if (!chars) return '';
-  var pwd = '';
-  for (var i = 0; i < len; i++) { pwd += chars[Math.floor(Math.random() * chars.length)]; }
-  return pwd;
+  if (enabled('tt-pass-upper')) chars += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  if (enabled('tt-pass-lower')) chars += 'abcdefghijklmnopqrstuvwxyz';
+  if (enabled('tt-pass-digits')) chars += '0123456789';
+  if (enabled('tt-pass-symbols')) chars += '!@#$%^&*()_+-=[]{}|;:,.<>?';
+
+  function showError(message) {
+    var status = document.createElement('div');
+    status.setAttribute('role', 'alert');
+    status.style.color = 'var(--red)';
+    status.textContent = message;
+    out.replaceChildren(status);
+  }
+  if (!Number.isInteger(len) || len < 4 || len > 128) {
+    showError('Enter a whole number from 4 to 128.');
+    return;
+  }
+  if (!chars) {
+    showError('Select at least one character type.');
+    return;
+  }
+
+  var fragment = document.createDocumentFragment();
+  try {
+    for (var i = 0; i < count; i++) {
+      var field = document.createElement('textarea');
+      field.className = 'tt-output-ta';
+      field.readOnly = true;
+      field.setAttribute('aria-label', count === 1 ? 'Generated password' : 'Generated password ' + (i + 1));
+      field.style.cssText = count === 1
+        ? 'font-size:14px;color:var(--cyan);font-weight:bold'
+        : 'font-size:13px;color:var(--cyan);margin:2px 0';
+      field.value = ttPasswordGenerate(len, chars);
+      fragment.appendChild(field);
+    }
+  } catch (error) {
+    showError('Secure password generation is unavailable here.');
+    return;
+  }
+  if (count === 1) {
+    var details = document.createElement('div');
+    details.style.cssText = 'font-size:9px;color:var(--fg-dim);margin-top:4px';
+    details.textContent = len + ' characters | ' + chars.length + ' possible chars per position';
+    fragment.appendChild(details);
+  }
+  out.replaceChildren(fragment);
+}
+
+function ttPasswordGenerate(len, chars) {
+  var crypto = globalThis.crypto;
+  if (!crypto || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('Web Crypto is unavailable');
+  }
+  // Reject the partial range at the top to keep character selection uniform.
+  var limit = 256 - (256 % chars.length);
+  var bytes = new Uint8Array(len);
+  var password = '';
+  while (password.length < len) {
+    crypto.getRandomValues(bytes);
+    for (var i = 0; i < bytes.length && password.length < len; i++) {
+      if (bytes[i] < limit) password += chars[bytes[i] % chars.length];
+    }
+  }
+  return password;
 }
 
 function resetPeriodic() {
